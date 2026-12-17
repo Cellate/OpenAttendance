@@ -214,4 +214,15 @@ Every AI agent that modifies this repository MUST append a new entry to Section 
   with Capacitor defaults, never remove `drawable-night` /
   `drawable-{port,land}-night-*` / `values-night` dark splash resources, and
   never commit `.jks` keystores or hardcoded passwords.
+
+[Entry #6 — Tolerant CI Base64 Keystore Decoding | 2026-12-16]
+- Replaced strict GNU `base64 --decode` in `.github/workflows/android-release.yml`
+  with `scripts/decode-keystore.mjs` so `ANDROID_KEYSTORE_BASE64` safely handles
+  BOM/zero-width chars, PEM headers, quotes, trailing Zsh `%`, whitespace,
+  URL-safe `-`/`_`, and missing `=` padding while emitting strictly non-sensitive
+  format diagnostics (length, `mod 4`, invalid char count, JKS/PKCS12 magic check).
+- Updated `README.md` with clipboard/file Base64 copy commands for macOS, Linux,
+  and Windows PowerShell to prevent terminal truncation or stray characters.
+- Invariant Reminder: `scripts/decode-keystore.mjs` MUST NEVER print any substring
+  or character of `ANDROID_KEYSTORE_BASE64` into CI logs.
 ================================================================================

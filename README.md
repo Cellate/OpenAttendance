@@ -16,9 +16,10 @@ Android only lets users install a new APK over an existing app (preserving all b
    ```bash
    keytool -genkey -v -keystore openattendance-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias openattendance
    ```
-2. Base64-encode the `.jks` file:
-   - **macOS / Linux**: `base64 -i openattendance-release.jks`
-   - **Windows PowerShell**: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("openattendance-release.jks"))`
+2. Base64-encode the `.jks` file directly to your clipboard or a file (avoid manually highlighting wrapped terminal text):
+   - **macOS**: `base64 -i openattendance-release.jks | pbcopy`
+   - **Linux**: `base64 -w 0 openattendance-release.jks > keystore.b64.txt` (then copy the contents of `keystore.b64.txt` and delete it)
+   - **Windows PowerShell**: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("openattendance-release.jks")) | Set-Clipboard`
 3. Add these four secrets in **GitHub Repository → Settings → Secrets and variables → Actions**:
    - `ANDROID_KEYSTORE_BASE64`
    - `KEYSTORE_PASSWORD`
