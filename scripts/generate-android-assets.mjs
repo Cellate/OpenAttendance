@@ -297,16 +297,16 @@ async function main() {
       {dir: 'drawable-land-xxxhdpi', width: 1920, height: 1280, dark: false},
 
       {dir: 'drawable-night', width: 480, height: 320, dark: true},
-      {dir: 'drawable-night-port-mdpi', width: 320, height: 480, dark: true},
-      {dir: 'drawable-night-port-hdpi', width: 480, height: 800, dark: true},
-      {dir: 'drawable-night-port-xhdpi', width: 720, height: 1280, dark: true},
-      {dir: 'drawable-night-port-xxhdpi', width: 960, height: 1600, dark: true},
-      {dir: 'drawable-night-port-xxxhdpi', width: 1280, height: 1920, dark: true},
-      {dir: 'drawable-night-land-mdpi', width: 480, height: 320, dark: true},
-      {dir: 'drawable-night-land-hdpi', width: 800, height: 480, dark: true},
-      {dir: 'drawable-night-land-xhdpi', width: 1280, height: 720, dark: true},
-      {dir: 'drawable-night-land-xxhdpi', width: 1600, height: 960, dark: true},
-      {dir: 'drawable-night-land-xxxhdpi', width: 1920, height: 1280, dark: true},
+      {dir: 'drawable-port-night-mdpi', width: 320, height: 480, dark: true},
+      {dir: 'drawable-port-night-hdpi', width: 480, height: 800, dark: true},
+      {dir: 'drawable-port-night-xhdpi', width: 720, height: 1280, dark: true},
+      {dir: 'drawable-port-night-xxhdpi', width: 960, height: 1600, dark: true},
+      {dir: 'drawable-port-night-xxxhdpi', width: 1280, height: 1920, dark: true},
+      {dir: 'drawable-land-night-mdpi', width: 480, height: 320, dark: true},
+      {dir: 'drawable-land-night-hdpi', width: 800, height: 480, dark: true},
+      {dir: 'drawable-land-night-xhdpi', width: 1280, height: 720, dark: true},
+      {dir: 'drawable-land-night-xxhdpi', width: 1600, height: 960, dark: true},
+      {dir: 'drawable-land-night-xxxhdpi', width: 1920, height: 1280, dark: true},
     ];
 
     for (const target of splashTargets) {

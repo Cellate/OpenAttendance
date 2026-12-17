@@ -195,8 +195,9 @@ Every AI agent that modifies this repository MUST append a new entry to Section 
   `android/app/src/main/res/` buckets:
   - Added `scripts/generate-android-assets.mjs` to render crisp OpenAttendance
     `ic_launcher.png`, `ic_launcher_round.png`, `ic_launcher_foreground.png`,
-    light `drawable*/splash.png`, night `drawable-night*/splash.png`, and crisp
-    `public/pwa-*.png` / `apple-touch-icon.png` icons.
+    light `drawable*/splash.png`, night `drawable-night/splash.png` and
+    `drawable-{port,land}-night-*/splash.png`, and crisp `public/pwa-*.png` /
+    `apple-touch-icon.png` icons.
   - Updated `drawable/ic_launcher_background.xml`,
     `drawable-v24/ic_launcher_foreground.xml`, `drawable-v24/ic_launcher_monochrome.xml`,
     `mipmap-anydpi-v26/ic_launcher*.xml`, `values/colors.xml`,
@@ -210,6 +211,7 @@ Every AI agent that modifies this repository MUST append a new entry to Section 
     `apksigner verify --print-certs`, and emit SHA-256 certificate + upgrade
     instructions in `$GITHUB_STEP_SUMMARY`.
 - Invariant Reminder: Never replace OpenAttendance adaptive/mipmap icon assets
-  with Capacitor defaults, never remove `drawable-night*` / `values-night` dark
-  splash resources, and never commit `.jks` keystores or hardcoded passwords.
+  with Capacitor defaults, never remove `drawable-night` /
+  `drawable-{port,land}-night-*` / `values-night` dark splash resources, and
+  never commit `.jks` keystores or hardcoded passwords.
 ================================================================================
