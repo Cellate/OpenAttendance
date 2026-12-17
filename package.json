@@ -1,13 +1,14 @@
 {
   "name": "openattendance",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "vite build",
     "build:pages": "vite build --config vite.pages.config.ts",
     "cap:sync": "npx cap sync android",
+    "version:bump": "node scripts/bump-version.mjs",
     "preview": "vite preview",
     "clean": "rm -rf dist dist-pages server.js",
     "lint": "tsc --noEmit"

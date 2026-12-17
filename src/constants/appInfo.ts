@@ -1,7 +1,7 @@
 export const APP_NAME = 'OpenAttendance';
 export const APP_PACKAGE_ID = 'com.cellate.openattendance';
-export const APP_VERSION = '1.0.0';
-export const APP_VERSION_CODE = 1;
+export const APP_VERSION = '1.1.0';
+export const APP_VERSION_CODE = 2;
 
 export const GITHUB_OWNER = 'Cellate';
 export const GITHUB_REPO = 'OpenAttendance';
@@ -13,4 +13,4 @@ export const GITHUB_PAGES_URL = 'https://cellate.github.io/OpenAttendance/';
 
 // IMMUTABLE STORAGE KEY — Do NOT rename without adding automatic migration in storage.ts
 export const STORAGE_KEY = 'openattendance_state_v1';
-export const CURRENT_SCHEMA_VERSION = 1;
+export const CURRENT_SCHEMA_VERSION = 2;

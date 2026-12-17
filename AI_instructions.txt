@@ -27,46 +27,89 @@ A. SINGLE PERSISTENT SIGNING KEY & PACKAGE ID (CRITICAL)
    - ALWAYS keep `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`, and
      `ANDROID_KEYSTORE_BASE64` secret names consistent in CI.
 
-B. MONOTONIC ANDROID VERSIONING
+B. MONOTONIC ANDROID VERSIONING & SEMVER (MAJOR.MINOR.PATCH)
    - NEVER decrease `versionCode` in `android/app/build.gradle`.
-   - Whenever releasing a new version:
-     1) Increment `versionCode` by +1 in `android/app/build.gradle`.
-     2) Update `versionName` in `android/app/build.gradle` to match `APP_VERSION`
-        in `src/constants/appInfo.ts` and `version` in `package.json`.
-     3) Tag the release `vX.Y.Z` so GitHub Actions publishes the updated APK and
-        the in-app update checker detects the newer release accurately.
+   - Follow strict `MAJOR.MINOR.PATCH` semantic versioning:
+     * MAJOR: major milestones
+     * MINOR: new features (e.g. v1.1.0)
+     * PATCH: hotfixes and patches (e.g. v1.1.1)
+   - ALWAYS use `npm run version:bump -- <patch|minor|major|X.Y.Z>` (which runs
+     `scripts/bump-version.mjs`) when preparing a new release so `package.json`,
+     `package-lock.json`, `src/constants/appInfo.ts` (`APP_VERSION` and
+     `APP_VERSION_CODE`), and `android/app/build.gradle` (`versionName` and
+     monotonic `versionCode`) stay 100% synchronized.
+   - ALWAYS tag releases `vX.Y.Z` so GitHub Actions publishes the signed APK to
+     GitHub Releases and the in-app update checker detects the newer version
+     for effortless one-tap in-place upgrades over older APKs without data loss.
 
 C. ZERO-DATA-LOSS STORAGE & SCHEMA MIGRATIONS
    - NEVER rename, delete, or overwrite `STORAGE_KEY` (`openattendance_state_v1`)
      without writing a non-destructive migration path in `src/utils/storage.ts`.
    - Existing users have Branch, Semester, Batch, Subject, Time Slot, Timetable,
      Template, and Attendance History data stored locally in `localStorage`.
-   - Every new field added to `AppRootState` or `BranchSemesterProfile` MUST have
-     a safe fallback default inside `migrateRootState()` in `src/utils/storage.ts`.
+   - Every new field added to `AppRootState`, `AppPreferences`, or
+     `BranchSemesterProfile` MUST have a safe fallback default inside
+     `migrateRootState()` in `src/utils/storage.ts` (currently
+     `CURRENT_SCHEMA_VERSION = 2`).
    - NEVER remove legacy key migration (`attendanceSettings`, `attendanceHistory`)
      or the JSON Export/Import Backup feature in Settings.
+   - NEVER include device-local PIN hashes/salts inside JSON export backups
+     (`buildBackupPayload()` intentionally resets `pinEnabled: false`,
+     `pinHash: null`, `pinSalt: null` so backups never lock users out on
+     restore).
 
 D. CORE FEATURE PRESERVATION CHECKLIST
    Do NOT delete, stub out, or regress any of the following implemented systems:
    1. 100% Offline-First Operation (no mandatory cloud login or server dependency).
-   2. Branch & Semester Profile Isolation + Skippable Onboarding + Sample Preset.
-   3. Four Synchronized Marking Modes:
+   2. System-First Adaptive Theme (`theme: 'system' | 'light' | 'dark'` defaulting
+      to `'system'`):
+      - `index.html` contains a synchronous pre-paint script in `<head>` reading
+        `openattendance_state_v1` + `prefers-color-scheme: dark` so dark-mode
+        phones NEVER flash white on startup.
+      - `AppContext.tsx` listens live to `window.matchMedia('(prefers-color-scheme: dark)')`,
+        syncs `.dark`, `color-scheme`, and `<meta name="theme-color">`, and NEVER
+        reverts the default theme back to `'light'`.
+      - `src/index.css` declares `@custom-variant dark (&:where(.dark, .dark *));`
+        and `color-scheme: light/dark` for native selects/pickers.
+      - `capacitor.config.ts` keeps dark WebView backdrop (`#020617`).
+   3. Optional Offline 4-Digit PIN Lock (`src/utils/security.ts` +
+      `src/components/PinLockScreen.tsx`):
+      - Disabled by default (`pinEnabled: false`) so daily attendance entry is
+        never slowed down unless the user opts in via Settings -> App & Security.
+      - NEVER store PINs in plaintext; use salted PBKDF2-SHA256 (with salted
+        stretched SHA-256 fallback) and progressive cooldown throttling.
+      - When `isLocked` is true, `App.tsx` MUST NOT mount underlying rosters or
+        history behind CSS; render `<PinLockScreen />` exclusively.
+   4. Non-Intrusive Attendance Statistics Overlay (`src/utils/statistics.ts` +
+      `src/components/StatisticsOverlay.tsx`):
+      - Must stay strictly outside the 4 primary attendance tabs (header button +
+        Settings/Menu drawer shortcut) so it never interferes with attendance
+        taking.
+      - Computes top attendees, per-student attendance %, streaks, subject
+        breakdowns, configurable target threshold (default 75%), and CSV export
+        retroactively from `activeProfile.history`.
+   5. Branch & Semester Profile Isolation + Skippable Onboarding + Sample Preset.
+   6. Four Synchronized Marking Modes:
       - Manual Keyboard Entry (default tab)
       - Serial Swipe Cards
       - Grid Chips (3-state P -> A -> Unmarked cycling)
       - Result & History (customizable WhatsApp template, inline new subject,
         inline custom time, Presentees/Absentees toggle, editable history)
-   4. Timetable-First + Nearest-Slot Auto-Selection (`src/utils/timeSlots.ts`).
-   5. Celebration Confetti (`src/utils/confetti.ts`) on saving or copying a
+   7. Timetable-First + Nearest-Slot Auto-Selection (`src/utils/timeSlots.ts`).
+   8. Celebration Confetti (`src/utils/confetti.ts`) on saving or copying a
       completed attendance report.
-   6. On-Demand GitHub Releases Update Checker (`src/utils/versionCheck.ts`)
+   9. On-Demand GitHub Releases Update Checker (`src/utils/versionCheck.ts`)
       pointing to `https://api.github.com/repos/Cellate/OpenAttendance/releases/latest`
-      that runs ONLY when the user taps "Check for Updates", compares versions,
-      and displays the release changelog + APK download link.
-   7. Standalone GitHub Pages Promotional Landing Site (`landing.html`,
-      `src/landing/LandingPage.tsx`, `vite.pages.config.ts`,
-      `.github/workflows/pages.yml`) directing visitors to GitHub Releases.
-   8. GitHub Actions Signed APK Release Workflow (`.github/workflows/android-release.yml`).
+      that runs ONLY when the user taps "Check for Updates", compares semver
+      versions (`MAJOR.MINOR.PATCH`), and displays the release changelog + APK
+      download link.
+   10. Standalone GitHub Pages Promotional Landing Site (`landing.html`,
+       `src/landing/LandingPage.tsx`, `vite.pages.config.ts`,
+       `.github/workflows/pages.yml`) directing visitors to GitHub Releases.
+   11. GitHub Actions Signed APK Release Workflow
+       (`.github/workflows/android-release.yml`) with direct `sdkmanager` license
+       acceptance and Android 36 SDK setup (do NOT reintroduce broken
+       `android-actions/setup-android@v3` or deprecated `tools` package).
 
 E. CO-EXISTENCE & RESPECT FOR PREVIOUS WORK
    - Before refactoring or deleting any file, read it completely and verify why it
@@ -115,6 +158,33 @@ Every AI agent that modifies this repository MUST append a new entry to Section 
 - Replaced `android-actions/setup-android@v3` in
   `.github/workflows/android-release.yml` (which failed on Ubuntu 26.04 runners
   looking for the removed `tools` SDK package) with direct license acceptance
-  using the preinstalled `cmdline-tools/latest/bin/sdkmanager`, and updated
+  using the preinstalled `cmdline-tools/latest/bin/sdkmanager`, exported
+  `ANDROID_HOME`/`ANDROID_SDK_ROOT`, installed `platform-tools`,
+  `platforms;android-36`, and `build-tools;36.0.0`, and updated
   `actions/setup-java` to `v5`.
+
+[Entry #4 — v1.1.0 System Theme, PIN Lock, Statistics & Semver | 2026-12-16]
+- Bumped release to v1.1.0 (`APP_VERSION = '1.1.0'`, `APP_VERSION_CODE = 2`,
+  Android `versionCode 2` / `versionName "1.1.0"`, `CURRENT_SCHEMA_VERSION = 2`)
+  while keeping `com.cellate.openattendance` and release signing config untouched.
+- Added `scripts/bump-version.mjs` (`npm run version:bump -- patch|minor|major|X.Y.Z`)
+  to keep semver + monotonic Android `versionCode` synchronized on every release.
+- Fixed device dark/light blinding flash by defaulting `preferences.theme` to
+  `'system'`, adding a synchronous pre-paint dark script in `index.html`, adding
+  live `matchMedia` listeners + `theme-color` sync in `src/context/AppContext.tsx`,
+  and setting dark Android WebView backdrop (`#020617`) + `color-scheme` CSS.
+  Upgrades v1 untouched `'light'` profiles to `'system'` cleanly during v1 -> v2
+  storage migration without any data loss.
+- Added optional offline 4-digit PIN lock (`src/utils/security.ts`,
+  `src/components/PinLockScreen.tsx`, Settings -> App & Security) using salted
+  PBKDF2-SHA256 verification and progressive attempt throttling, never exported in
+  portable JSON backups.
+- Added non-intrusive Attendance Statistics overlay (`src/utils/statistics.ts`,
+  `src/components/StatisticsOverlay.tsx`) launched from header & Menu drawer,
+  leaving the 4 attendance tabs untouched while surfacing top attendees, streaks,
+  configurable target alerts, subject breakdowns, student drilldowns, and CSV
+  export.
+- Invariant Reminder: Never revert `theme` default from `'system'`, never remove
+  `index.html` pre-paint theme script, never store PINs in plaintext, and always
+  bump releases via `npm run version:bump`.
 ================================================================================

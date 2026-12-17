@@ -94,10 +94,21 @@ export interface BranchSemesterProfile {
   session: ActiveSession;
 }
 
+export type ThemePreference = 'system' | 'light' | 'dark';
+
+export interface SecurityPreferences {
+  pinEnabled: boolean;
+  pinHash: string | null;
+  pinSalt: string | null;
+  lockOnResume: boolean;
+  attendanceThreshold: number;
+}
+
 export interface AppPreferences {
-  theme: 'light' | 'dark';
+  theme: ThemePreference;
   defaultTab: TabId;
   onboardingCompleted: boolean;
+  security: SecurityPreferences;
 }
 
 export interface AppRootState {

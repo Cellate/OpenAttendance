@@ -1,20 +1,29 @@
 import {
+  BarChart3,
   CalendarClock,
   Download,
   ExternalLink,
   FolderPlus,
+  Lock,
+  Monitor,
   Moon,
   Plus,
   RefreshCw,
+  ShieldCheck,
   Sun,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import React, {useRef, useState} from 'react';
-import {APP_PACKAGE_ID, APP_VERSION, GITHUB_REPO_URL} from '../constants/appInfo';
+import {
+  APP_PACKAGE_ID,
+  APP_VERSION,
+  APP_VERSION_CODE,
+  GITHUB_REPO_URL,
+} from '../constants/appInfo';
 import {useApp} from '../context/AppContext';
-import type {DayIndex, TabId} from '../types/attendance';
+import type {DayIndex, TabId, ThemePreference} from '../types/attendance';
 import {generateBatchRolls} from '../utils/storage';
 import {createTimeSlot} from '../utils/timeSlots';
 import {PWAInstallButton} from './PWAInstallButton';
@@ -23,6 +32,7 @@ interface SettingsDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   onCheckUpdates: () => void;
+  onOpenStats: () => void;
   onPreviewLanding?: () => void;
 }
 
@@ -47,6 +57,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   isOpen,
   onClose,
   onCheckUpdates,
+  onOpenStats,
   onPreviewLanding,
 }) => {
   const {
@@ -56,8 +67,13 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
     createProfile,
     updateActiveProfileMeta,
     deleteProfile,
-    toggleTheme,
+    resolvedTheme,
+    setThemePreference,
     setDefaultTab,
+    enableOrChangePin,
+    disablePin,
+    setLockOnResume,
+    lockAppNow,
     addStudentsBatch,
     toggleStudentActive,
     removeStudent,
@@ -100,9 +116,64 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   const [slotEnd, setSlotEnd] = useState('10:00');
   const [ttDay, setTtDay] = useState<DayIndex>(1);
 
+  // Optional 4-digit PIN lock controls
+  const [pinFormMode, setPinFormMode] = useState<'none' | 'setup' | 'change' | 'disable'>('none');
+  const [currentPinInput, setCurrentPinInput] = useState('');
+  const [newPinInput, setNewPinInput] = useState('');
+  const [confirmPinInput, setConfirmPinInput] = useState('');
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [pinBusy, setPinBusy] = useState(false);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   if (!isOpen) return null;
+
+  const resetPinInputs = () => {
+    setPinFormMode('none');
+    setCurrentPinInput('');
+    setNewPinInput('');
+    setConfirmPinInput('');
+    setPinError(null);
+  };
+
+  const handleSavePin = async () => {
+    setPinError(null);
+    if (!/^\d{4}$/.test(newPinInput)) {
+      setPinError('Enter a 4-digit numeric PIN.');
+      return;
+    }
+    if (newPinInput !== confirmPinInput) {
+      setPinError('PIN confirmation does not match.');
+      return;
+    }
+    setPinBusy(true);
+    const res = await enableOrChangePin(
+      newPinInput,
+      pinFormMode === 'change' ? currentPinInput : undefined
+    );
+    setPinBusy(false);
+    if (!res.ok) {
+      setPinError(res.error || 'Could not update PIN.');
+      return;
+    }
+    resetPinInputs();
+  };
+
+  const handleRemovePin = async () => {
+    setPinError(null);
+    if (!/^\d{4}$/.test(currentPinInput)) {
+      setPinError('Enter your 4-digit PIN to confirm removal.');
+      return;
+    }
+    setPinBusy(true);
+    const res = await disablePin(currentPinInput);
+    setPinBusy(false);
+    if (!res.ok) {
+      setPinError(res.error || 'Incorrect PIN.');
+      return;
+    }
+    resetPinInputs();
+  };
 
   const handleExportJson = () => {
     const json = exportBackupJson();
@@ -163,7 +234,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               {id: 'students', label: 'Students'},
               {id: 'subjects', label: 'Subjects & Slots'},
               {id: 'timetable', label: 'Timetable'},
-              {id: 'app', label: 'Backup & Updates'},
+              {id: 'app', label: 'App & Security'},
             ] as {id: SettingsSection; label: string}[]
           ).map((tab) => (
             <button
@@ -179,6 +250,32 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               {tab.label}
             </button>
           ))}
+        </div>
+
+        {/* Non-Intrusive Statistics Shortcut */}
+        <div className="border-b border-slate-100 bg-slate-50/70 px-5 py-3 dark:border-slate-800 dark:bg-slate-950/60">
+          <button
+            type="button"
+            onClick={onOpenStats}
+            className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-left transition hover:border-indigo-400 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-indigo-600"
+          >
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-400">
+                <BarChart3 className="h-4 w-4" />
+              </div>
+              <div>
+                <div className="font-display text-xs font-bold text-slate-900 dark:text-white">
+                  Attendance Statistics
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Top attendees, student %, &amp; subject breakdown ({activeProfile.history.length} saved)
+                </div>
+              </div>
+            </div>
+            <span className="text-xs font-semibold text-indigo-600 dark:text-indigo-400">
+              Open
+            </span>
+          </button>
         </div>
 
         {/* Body */}
@@ -651,25 +748,39 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             <div className="space-y-6">
               {/* Theme & Default Tab */}
               <div className="space-y-3">
-                <h3 className="font-display text-sm font-bold">Preferences</h3>
-                <button
-                  type="button"
-                  onClick={toggleTheme}
-                  className="flex min-h-[46px] w-full items-center justify-between rounded-2xl border border-slate-200 px-4 text-sm font-medium dark:border-slate-800"
-                >
-                  <span>Appearance</span>
-                  <span className="inline-flex items-center gap-1.5 font-semibold text-indigo-600 dark:text-indigo-400">
-                    {state.preferences.theme === 'dark' ? (
-                      <>
-                        <Moon className="h-4 w-4" /> Dark Mode
-                      </>
-                    ) : (
-                      <>
-                        <Sun className="h-4 w-4" /> Light Mode
-                      </>
-                    )}
+                <div className="flex items-center justify-between">
+                  <h3 className="font-display text-sm font-bold">Appearance</h3>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Active: {resolvedTheme === 'dark' ? 'Dark' : 'Light'}
                   </span>
-                </button>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-slate-100 p-1 dark:bg-slate-950">
+                  {(
+                    [
+                      {id: 'system', label: 'Device', Icon: Monitor},
+                      {id: 'light', label: 'Light', Icon: Sun},
+                      {id: 'dark', label: 'Dark', Icon: Moon},
+                    ] as {id: ThemePreference; label: string; Icon: React.FC<{className?: string}>}[]
+                  ).map(({id, label, Icon}) => {
+                    const active = state.preferences.theme === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setThemePreference(id)}
+                        className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl text-xs font-semibold transition ${
+                          active
+                            ? 'bg-white text-indigo-600 shadow-sm dark:bg-slate-800 dark:text-indigo-400'
+                            : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                        }`}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
 
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-300">
@@ -688,12 +799,226 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 </div>
               </div>
 
+              {/* Offline App Security (Optional 4-Digit PIN) */}
+              <div className="space-y-3 border-t border-slate-100 pt-5 dark:border-slate-800">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="flex items-center gap-1.5 font-display text-sm font-bold">
+                      <ShieldCheck className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                      Offline Security
+                    </h3>
+                    <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                      Optional 4-digit PIN lock stored securely on this device only.
+                    </p>
+                  </div>
+                  {state.preferences.security?.pinEnabled && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        lockAppNow();
+                      }}
+                      className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-xl border border-slate-200 px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                    >
+                      <Lock className="h-3.5 w-3.5" />
+                      Lock Now
+                    </button>
+                  )}
+                </div>
+
+                {!state.preferences.security?.pinEnabled ? (
+                  pinFormMode === 'setup' ? (
+                    <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-950">
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={4}
+                        value={newPinInput}
+                        onChange={(e) => setNewPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                        placeholder="New 4-digit PIN"
+                        className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm tracking-widest outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900"
+                      />
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={4}
+                        value={confirmPinInput}
+                        onChange={(e) => setConfirmPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                        placeholder="Confirm 4-digit PIN"
+                        className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm tracking-widest outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900"
+                      />
+                      {pinError && (
+                        <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                          {pinError}
+                        </p>
+                      )}
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={resetPinInputs}
+                          className="min-h-[38px] flex-1 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={pinBusy}
+                          onClick={() => void handleSavePin()}
+                          className="min-h-[38px] flex-1 rounded-xl bg-indigo-600 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                        >
+                          Enable PIN
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetPinInputs();
+                        setPinFormMode('setup');
+                      }}
+                      className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-800 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    >
+                      <Lock className="h-4 w-4" />
+                      Set 4-Digit App PIN
+                    </button>
+                  )
+                ) : (
+                  <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-950">
+                    <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
+                      <span>Auto-lock when switching apps</span>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(state.preferences.security?.lockOnResume)}
+                        onChange={(e) => setLockOnResume(e.target.checked)}
+                        className="h-4 w-4 accent-indigo-600"
+                      />
+                    </label>
+
+                    {pinFormMode === 'none' && (
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            resetPinInputs();
+                            setPinFormMode('change');
+                          }}
+                          className="min-h-[38px] rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                        >
+                          Change PIN
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            resetPinInputs();
+                            setPinFormMode('disable');
+                          }}
+                          className="min-h-[38px] rounded-xl border border-rose-200 bg-rose-50 text-xs font-semibold text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+                        >
+                          Turn Off PIN
+                        </button>
+                      </div>
+                    )}
+
+                    {pinFormMode === 'change' && (
+                      <div className="space-y-2 border-t border-slate-200 pt-2.5 dark:border-slate-800">
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          maxLength={4}
+                          value={currentPinInput}
+                          onChange={(e) => setCurrentPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                          placeholder="Current 4-digit PIN"
+                          className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm tracking-widest outline-none dark:border-slate-700 dark:bg-slate-900"
+                        />
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          maxLength={4}
+                          value={newPinInput}
+                          onChange={(e) => setNewPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                          placeholder="New 4-digit PIN"
+                          className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm tracking-widest outline-none dark:border-slate-700 dark:bg-slate-900"
+                        />
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          maxLength={4}
+                          value={confirmPinInput}
+                          onChange={(e) => setConfirmPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                          placeholder="Confirm new PIN"
+                          className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm tracking-widest outline-none dark:border-slate-700 dark:bg-slate-900"
+                        />
+                        {pinError && (
+                          <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                            {pinError}
+                          </p>
+                        )}
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={resetPinInputs}
+                            className="min-h-[38px] flex-1 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={pinBusy}
+                            onClick={() => void handleSavePin()}
+                            className="min-h-[38px] flex-1 rounded-xl bg-indigo-600 text-xs font-semibold text-white disabled:opacity-50"
+                          >
+                            Update PIN
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {pinFormMode === 'disable' && (
+                      <div className="space-y-2 border-t border-slate-200 pt-2.5 dark:border-slate-800">
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          maxLength={4}
+                          value={currentPinInput}
+                          onChange={(e) => setCurrentPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                          placeholder="Enter current PIN to disable"
+                          className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm tracking-widest outline-none dark:border-slate-700 dark:bg-slate-900"
+                        />
+                        {pinError && (
+                          <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                            {pinError}
+                          </p>
+                        )}
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={resetPinInputs}
+                            className="min-h-[38px] flex-1 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={pinBusy}
+                            onClick={() => void handleRemovePin()}
+                            className="min-h-[38px] flex-1 rounded-xl bg-rose-600 text-xs font-semibold text-white disabled:opacity-50"
+                          >
+                            Remove PIN
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
               {/* Offline JSON Backup */}
               <div className="space-y-3 border-t border-slate-100 pt-5 dark:border-slate-800">
                 <div>
                   <h3 className="font-display text-sm font-bold">Offline Data Backup</h3>
                   <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                    Export or restore all branches, semesters, timetables, and history as a JSON file.
+                    Export or restore all branches, semesters, timetables, and history as JSON (device PIN lock is never exported so backups stay portable).
                   </p>
                 </div>
                 <div className="grid grid-cols-2 gap-2.5">
@@ -728,7 +1053,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 <div>
                   <h3 className="font-display text-sm font-bold">Updates & Releases</h3>
                   <p className="mt-0.5 font-mono text-xs text-slate-500 dark:text-slate-400">
-                    v{APP_VERSION} · {APP_PACKAGE_ID}
+                    v{APP_VERSION} (build {APP_VERSION_CODE}) · {APP_PACKAGE_ID}
                   </p>
                 </div>
 

@@ -10,8 +10,15 @@ import type {
   SubjectItem,
   TabId,
   TemplateBlock,
+  ThemePreference,
   TimeSlot,
 } from '../types/attendance';
+import {
+  createPinCredentials,
+  isValidFourDigitPin,
+  resetPinThrottle,
+  verifyPin,
+} from '../utils/security';
 import {
   buildBackupPayload,
   createBlankProfile,
@@ -59,9 +66,24 @@ interface AppContextValue {
   }) => void;
   deleteProfile: (profileId: string) => void;
 
-  // Preferences
+  // Preferences & Theme
+  resolvedTheme: 'light' | 'dark';
+  setThemePreference: (theme: ThemePreference) => void;
+  cycleTheme: () => void;
   toggleTheme: () => void;
   setDefaultTab: (tab: TabId) => void;
+
+  // Offline PIN Lock & Analytics Threshold
+  isLocked: boolean;
+  unlockWithPin: (pin: string) => Promise<boolean>;
+  enableOrChangePin: (
+    newPin: string,
+    currentPin?: string
+  ) => Promise<{ok: boolean; error?: string}>;
+  disablePin: (currentPin: string) => Promise<{ok: boolean; error?: string}>;
+  setLockOnResume: (enabled: boolean) => void;
+  setAttendanceThreshold: (threshold: number) => void;
+  lockAppNow: () => void;
 
   // Marking actions
   markRoll: (roll: string, status: MarkStatus | null, recordManualLog?: boolean) => void;
@@ -104,10 +126,26 @@ interface AppContextValue {
 
 const AppContext = createContext<AppContextValue | null>(null);
 
+function getSystemPrefersDark(): boolean {
+  if (typeof window === 'undefined' || !window.matchMedia) return false;
+  return window.matchMedia('(prefers-color-scheme: dark)').matches;
+}
+
 export const AppProvider: React.FC<{children: React.ReactNode}> = ({children}) => {
   const [state, setState] = useState<AppRootState>(() => loadInitialState());
   const [activeTab, setActiveTab] = useState<TabId>(() => state.preferences.defaultTab);
   const [toast, setToast] = useState<ToastState | null>(null);
+  const [systemDark, setSystemDark] = useState<boolean>(() => getSystemPrefersDark());
+  const [isLocked, setIsLocked] = useState<boolean>(
+    () => Boolean(state.preferences.security?.pinEnabled && state.preferences.security?.pinHash)
+  );
+
+  const resolvedTheme: 'light' | 'dark' =
+    state.preferences.theme === 'system'
+      ? systemDark
+        ? 'dark'
+        : 'light'
+      : state.preferences.theme;
 
   const showToast = useCallback((message: string) => {
     setToast({id: Date.now(), message});
@@ -119,20 +157,53 @@ export const AppProvider: React.FC<{children: React.ReactNode}> = ({children}) =
     return () => window.clearTimeout(timer);
   }, [toast]);
 
+  // Listen for OS light/dark changes in real time
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    setSystemDark(mq.matches);
+    const handler = (e: MediaQueryListEvent) => setSystemDark(e.matches);
+    if (mq.addEventListener) {
+      mq.addEventListener('change', handler);
+      return () => mq.removeEventListener('change', handler);
+    }
+    mq.addListener(handler);
+    return () => mq.removeListener(handler);
+  }, []);
+
+  // Optional auto-lock when app goes to background
+  useEffect(() => {
+    const sec = state.preferences.security;
+    if (!sec?.pinEnabled || !sec?.lockOnResume) return;
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        setIsLocked(true);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, [state.preferences.security]);
+
   // Persist on every state change
   useEffect(() => {
     saveStateToStorage(state);
   }, [state]);
 
-  // Sync dark class on <html>
+  // Sync dark class, color-scheme, and theme-color meta on <html>
   useEffect(() => {
     const root = document.documentElement;
-    if (state.preferences.theme === 'dark') {
+    if (resolvedTheme === 'dark') {
       root.classList.add('dark');
+      root.style.colorScheme = 'dark';
     } else {
       root.classList.remove('dark');
+      root.style.colorScheme = 'light';
     }
-  }, [state.preferences.theme]);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', resolvedTheme === 'dark' ? '#020617' : '#F8FAFC');
+    }
+  }, [resolvedTheme]);
 
   const activeProfile = useMemo(() => {
     return (
@@ -301,15 +372,36 @@ export const AppProvider: React.FC<{children: React.ReactNode}> = ({children}) =
     [showToast]
   );
 
+  const setThemePreference = useCallback(
+    (theme: ThemePreference) => {
+      setState((prev) => ({
+        ...prev,
+        preferences: {
+          ...prev.preferences,
+          theme,
+        },
+      }));
+      const label =
+        theme === 'system'
+          ? 'Theme: Follow Device'
+          : theme === 'dark'
+            ? 'Theme: Dark Mode'
+            : 'Theme: Light Mode';
+      showToast(label);
+    },
+    [showToast]
+  );
+
+  const cycleTheme = useCallback(() => {
+    const order: ThemePreference[] = ['system', 'light', 'dark'];
+    const currentIdx = order.indexOf(state.preferences.theme);
+    const next = order[(currentIdx + 1) % order.length];
+    setThemePreference(next);
+  }, [setThemePreference, state.preferences.theme]);
+
   const toggleTheme = useCallback(() => {
-    setState((prev) => ({
-      ...prev,
-      preferences: {
-        ...prev.preferences,
-        theme: prev.preferences.theme === 'dark' ? 'light' : 'dark',
-      },
-    }));
-  }, []);
+    cycleTheme();
+  }, [cycleTheme]);
 
   const setDefaultTab = useCallback(
     (tab: TabId) => {
@@ -321,6 +413,128 @@ export const AppProvider: React.FC<{children: React.ReactNode}> = ({children}) =
     },
     [showToast]
   );
+
+  const unlockWithPin = useCallback(
+    async (candidatePin: string): Promise<boolean> => {
+      const sec = state.preferences.security;
+      if (!sec?.pinEnabled) {
+        setIsLocked(false);
+        return true;
+      }
+      const ok = await verifyPin(candidatePin, sec.pinHash, sec.pinSalt);
+      if (ok) {
+        resetPinThrottle();
+        setIsLocked(false);
+      }
+      return ok;
+    },
+    [state.preferences.security]
+  );
+
+  const enableOrChangePin = useCallback(
+    async (
+      newPin: string,
+      currentPin?: string
+    ): Promise<{ok: boolean; error?: string}> => {
+      if (!isValidFourDigitPin(newPin)) {
+        return {ok: false, error: 'PIN must be exactly 4 digits.'};
+      }
+      const sec = state.preferences.security;
+      if (sec?.pinEnabled) {
+        const verified = await verifyPin(currentPin || '', sec.pinHash, sec.pinSalt);
+        if (!verified) {
+          return {ok: false, error: 'Current PIN is incorrect.'};
+        }
+      }
+      const {pinHash, pinSalt} = await createPinCredentials(newPin);
+      setState((prev) => ({
+        ...prev,
+        preferences: {
+          ...prev.preferences,
+          security: {
+            ...prev.preferences.security,
+            pinEnabled: true,
+            pinHash,
+            pinSalt,
+          },
+        },
+      }));
+      resetPinThrottle();
+      setIsLocked(false);
+      showToast(sec?.pinEnabled ? 'App PIN updated' : '4-digit App PIN enabled');
+      return {ok: true};
+    },
+    [showToast, state.preferences.security]
+  );
+
+  const disablePin = useCallback(
+    async (currentPin: string): Promise<{ok: boolean; error?: string}> => {
+      const sec = state.preferences.security;
+      if (sec?.pinEnabled) {
+        const verified = await verifyPin(currentPin, sec.pinHash, sec.pinSalt);
+        if (!verified) {
+          return {ok: false, error: 'Incorrect PIN.'};
+        }
+      }
+      setState((prev) => ({
+        ...prev,
+        preferences: {
+          ...prev.preferences,
+          security: {
+            ...prev.preferences.security,
+            pinEnabled: false,
+            pinHash: null,
+            pinSalt: null,
+          },
+        },
+      }));
+      resetPinThrottle();
+      setIsLocked(false);
+      showToast('App PIN lock removed');
+      return {ok: true};
+    },
+    [showToast, state.preferences.security]
+  );
+
+  const setLockOnResume = useCallback(
+    (enabled: boolean) => {
+      setState((prev) => ({
+        ...prev,
+        preferences: {
+          ...prev.preferences,
+          security: {
+            ...prev.preferences.security,
+            lockOnResume: enabled,
+          },
+        },
+      }));
+      showToast(enabled ? 'Auto-lock on background enabled' : 'Auto-lock on background off');
+    },
+    [showToast]
+  );
+
+  const setAttendanceThreshold = useCallback(
+    (threshold: number) => {
+      const clean = Math.max(1, Math.min(100, Math.round(threshold)));
+      setState((prev) => ({
+        ...prev,
+        preferences: {
+          ...prev.preferences,
+          security: {
+            ...prev.preferences.security,
+            attendanceThreshold: clean,
+          },
+        },
+      }));
+    },
+    []
+  );
+
+  const lockAppNow = useCallback(() => {
+    if (state.preferences.security?.pinEnabled) {
+      setIsLocked(true);
+    }
+  }, [state.preferences.security?.pinEnabled]);
 
   const markRoll = useCallback(
     (roll: string, status: MarkStatus | null, recordManualLog = false) => {
@@ -868,8 +1082,18 @@ export const AppProvider: React.FC<{children: React.ReactNode}> = ({children}) =
     createProfile,
     updateActiveProfileMeta,
     deleteProfile,
+    resolvedTheme,
+    setThemePreference,
+    cycleTheme,
     toggleTheme,
     setDefaultTab,
+    isLocked,
+    unlockWithPin,
+    enableOrChangePin,
+    disablePin,
+    setLockOnResume,
+    setAttendanceThreshold,
+    lockAppNow,
     markRoll,
     toggleGridRoll,
     setSerialIndex,

@@ -1,12 +1,14 @@
 import {
+  BarChart3,
   ClipboardList,
   Grid2X2,
   Keyboard,
+  Layers,
   Menu,
+  Monitor,
   Moon,
   Plus,
   Sun,
-  Layers,
   WifiOff,
 } from 'lucide-react';
 import React, {useEffect, useState} from 'react';
@@ -15,10 +17,12 @@ import {GridChipsView} from './components/GridChipsView';
 import {ManualEntryView} from './components/ManualEntryView';
 import {OnboardingWizard} from './components/OnboardingWizard';
 import {PWAInstallButton} from './components/PWAInstallButton';
+import {PinLockScreen} from './components/PinLockScreen';
 import {QuickAddModal} from './components/QuickAddModal';
 import {ResultAndHistoryView} from './components/ResultAndHistoryView';
 import {SerialSwipeView} from './components/SerialSwipeView';
 import {SettingsDrawer} from './components/SettingsDrawer';
+import {StatisticsOverlay} from './components/StatisticsOverlay';
 import {UpdateModal} from './components/UpdateModal';
 import {AppProvider, useApp} from './context/AppContext';
 import type {TabId} from './types/attendance';
@@ -40,7 +44,8 @@ const AttendanceWorkspace: React.FC<{onPreviewLanding?: () => void}> = ({
     activeStudents,
     activeTab,
     setActiveTab,
-    toggleTheme,
+    cycleTheme,
+    isLocked,
     displaySubject,
     displayTime,
     presentRolls,
@@ -50,6 +55,7 @@ const AttendanceWorkspace: React.FC<{onPreviewLanding?: () => void}> = ({
   } = useApp();
 
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [statsOpen, setStatsOpen] = useState(false);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
   const [checkingUpdates, setCheckingUpdates] = useState(false);
@@ -77,6 +83,10 @@ const AttendanceWorkspace: React.FC<{onPreviewLanding?: () => void}> = ({
     setUpdateResult(res);
     setCheckingUpdates(false);
   };
+
+  if (isLocked) {
+    return <PinLockScreen />;
+  }
 
   if (!state.preferences.onboardingCompleted) {
     return <OnboardingWizard />;
@@ -118,20 +128,32 @@ const AttendanceWorkspace: React.FC<{onPreviewLanding?: () => void}> = ({
             ))}
           </nav>
 
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1">
             <div className="hidden sm:block">
               <PWAInstallButton compact />
             </div>
             <button
               type="button"
-              onClick={toggleTheme}
-              aria-label="Toggle Light or Dark mode"
+              onClick={() => setStatsOpen(true)}
+              aria-label="Open attendance statistics"
+              title="Attendance Statistics"
               className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl text-slate-600 transition hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
             >
-              {state.preferences.theme === 'dark' ? (
-                <Sun className="h-4 w-4" />
-              ) : (
+              <BarChart3 className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={cycleTheme}
+              aria-label={`Theme: ${state.preferences.theme} (tap to switch)`}
+              title={`Theme: ${state.preferences.theme}`}
+              className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl text-slate-600 transition hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              {state.preferences.theme === 'system' ? (
+                <Monitor className="h-4 w-4" />
+              ) : state.preferences.theme === 'dark' ? (
                 <Moon className="h-4 w-4" />
+              ) : (
+                <Sun className="h-4 w-4" />
               )}
             </button>
             <button
@@ -283,7 +305,16 @@ const AttendanceWorkspace: React.FC<{onPreviewLanding?: () => void}> = ({
         isOpen={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         onCheckUpdates={() => void handleCheckUpdates()}
+        onOpenStats={() => {
+          setSettingsOpen(false);
+          setStatsOpen(true);
+        }}
         onPreviewLanding={onPreviewLanding}
+      />
+
+      <StatisticsOverlay
+        isOpen={statsOpen}
+        onClose={() => setStatsOpen(false)}
       />
 
       <QuickAddModal isOpen={quickAddOpen} onClose={() => setQuickAddOpen(false)} />

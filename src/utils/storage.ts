@@ -11,9 +11,11 @@ import type {
   BackupEnvelope,
   BranchSemesterProfile,
   DayIndex,
+  SecurityPreferences,
   StudentRoll,
   SubjectItem,
   TemplateBlock,
+  ThemePreference,
   TimeSlot,
   TimetableEntry,
 } from '../types/attendance';
@@ -212,6 +214,53 @@ export function generateBatchRolls(
   return out;
 }
 
+export function createDefaultSecurityPreferences(): SecurityPreferences {
+  return {
+    pinEnabled: false,
+    pinHash: null,
+    pinSalt: null,
+    lockOnResume: false,
+    attendanceThreshold: 75,
+  };
+}
+
+function sanitizeSecurityPreferences(
+  raw?: Partial<SecurityPreferences>
+): SecurityPreferences {
+  const defaults = createDefaultSecurityPreferences();
+  const hasValidHash =
+    typeof raw?.pinHash === 'string' &&
+    raw.pinHash.length >= 16 &&
+    typeof raw?.pinSalt === 'string' &&
+    raw.pinSalt.length >= 8;
+  const thresholdNum = Number(raw?.attendanceThreshold);
+  const cleanThreshold =
+    Number.isFinite(thresholdNum) && thresholdNum >= 1 && thresholdNum <= 100
+      ? Math.round(thresholdNum)
+      : defaults.attendanceThreshold;
+
+  return {
+    pinEnabled: Boolean(raw?.pinEnabled && hasValidHash),
+    pinHash: hasValidHash ? (raw?.pinHash as string) : null,
+    pinSalt: hasValidHash ? (raw?.pinSalt as string) : null,
+    lockOnResume: Boolean(raw?.lockOnResume),
+    attendanceThreshold: cleanThreshold,
+  };
+}
+
+function resolveMigratedTheme(
+  rawTheme: unknown,
+  previousSchemaVersion: number
+): ThemePreference {
+  if (rawTheme === 'system') return 'system';
+  if (rawTheme === 'dark') return 'dark';
+  if (rawTheme === 'light') {
+    // v1.0.0 hardcoded 'light' even on dark-mode devices. Upgrade untouched v1 light to 'system'.
+    return previousSchemaVersion < 2 ? 'system' : 'light';
+  }
+  return 'system';
+}
+
 /**
  * Safely migrates legacy HTML prototype storage keys if present on an upgraded device.
  */
@@ -278,9 +327,10 @@ function tryMigrateLegacyPrototype(): AppRootState | null {
     return {
       schemaVersion: CURRENT_SCHEMA_VERSION,
       preferences: {
-        theme: 'light',
+        theme: 'system',
         defaultTab: 'manual',
         onboardingCompleted: true,
+        security: createDefaultSecurityPreferences(),
       },
       activeProfileId: sample.id,
       profiles: [sample],
@@ -295,13 +345,21 @@ export function migrateRootState(raw: unknown): AppRootState {
     const sample = createSampleProfile();
     return {
       schemaVersion: CURRENT_SCHEMA_VERSION,
-      preferences: {theme: 'light', defaultTab: 'manual', onboardingCompleted: false},
+      preferences: {
+        theme: 'system',
+        defaultTab: 'manual',
+        onboardingCompleted: false,
+        security: createDefaultSecurityPreferences(),
+      },
       activeProfileId: sample.id,
       profiles: [sample],
     };
   }
 
   const candidate = raw as Partial<AppRootState>;
+  const previousSchemaVersion =
+    typeof candidate.schemaVersion === 'number' ? candidate.schemaVersion : 1;
+
   const profiles = Array.isArray(candidate.profiles) && candidate.profiles.length > 0
     ? candidate.profiles.map((p) => {
         const fallback = createSampleProfile();
@@ -326,7 +384,7 @@ export function migrateRootState(raw: unknown): AppRootState {
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
     preferences: {
-      theme: candidate.preferences?.theme === 'dark' ? 'dark' : 'light',
+      theme: resolveMigratedTheme(candidate.preferences?.theme, previousSchemaVersion),
       defaultTab:
         candidate.preferences?.defaultTab === 'serial' ||
         candidate.preferences?.defaultTab === 'grid' ||
@@ -334,6 +392,7 @@ export function migrateRootState(raw: unknown): AppRootState {
           ? candidate.preferences.defaultTab
           : 'manual',
       onboardingCompleted: Boolean(candidate.preferences?.onboardingCompleted),
+      security: sanitizeSecurityPreferences(candidate.preferences?.security),
     },
     activeProfileId,
     profiles,
@@ -358,9 +417,10 @@ export function loadInitialState(): AppRootState {
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
     preferences: {
-      theme: 'light',
+      theme: 'system',
       defaultTab: 'manual',
       onboardingCompleted: false,
+      security: createDefaultSecurityPreferences(),
     },
     activeProfileId: sample.id,
     profiles: [sample],
@@ -376,12 +436,25 @@ export function saveStateToStorage(state: AppRootState): void {
 }
 
 export function buildBackupPayload(state: AppRootState): BackupEnvelope {
+  // Exclude device-local PIN hash/salt from portable JSON backups so users never lock out on restore
+  const sanitizedState: AppRootState = {
+    ...state,
+    preferences: {
+      ...state.preferences,
+      security: {
+        ...state.preferences.security,
+        pinEnabled: false,
+        pinHash: null,
+        pinSalt: null,
+      },
+    },
+  };
   return {
     app: 'OpenAttendance',
     packageId: APP_PACKAGE_ID,
     exportedAt: new Date().toISOString(),
     appVersion: APP_VERSION,
-    state,
+    state: sanitizedState,
   };
 }
 

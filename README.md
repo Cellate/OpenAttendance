@@ -1,6 +1,6 @@
 # OpenAttendance
 
-An offline-first Android attendance studio for class representatives and educators—featuring branch and semester isolation, timetable auto-detection, four rapid marking modes, customizable WhatsApp-ready reports, celebratory confetti, JSON backups, and lossless in-place APK upgrades via GitHub Releases.
+An offline-first Android attendance studio for class representatives and educators—featuring system-matched Dark/Light mode, optional 4-digit PIN app lock, branch and semester isolation, timetable auto-detection, four rapid marking modes, non-intrusive attendance statistics, customizable WhatsApp-ready reports, celebratory confetti, JSON backups, and lossless in-place APK upgrades via GitHub Releases.
 
 - **Repository**: https://github.com/Cellate/OpenAttendance
 - **Android Package ID**: `com.cellate.openattendance`
@@ -26,12 +26,23 @@ Android only lets users install a new APK over an existing app (preserving all b
    - `KEY_PASSWORD`
 4. Enable **GitHub Pages** in **Settings → Pages → Source: GitHub Actions**.
 
-## Releasing a New Version
+## Semantic Versioning (`MAJOR.MINOR.PATCH`) & Releasing
 
-1. Bump `APP_VERSION` & `APP_VERSION_CODE` in `src/constants/appInfo.ts`, `version` in `package.json`, and `versionCode` / `versionName` in `android/app/build.gradle`.
-2. Commit and push a release tag:
+OpenAttendance follows strict `MAJOR.MINOR.PATCH` semantic versioning:
+- **`PATCH` (`1.1.x`)**: Hotfixes and bug fixes (`npm run version:bump -- patch`)
+- **`MINOR` (`1.x.0`)**: New backwards-compatible features (`npm run version:bump -- minor`)
+- **`MAJOR` (`x.0.0`)**: Major milestone updates (`npm run version:bump -- major`)
+
+To release a new version (preserving all user data across updates):
+1. Run the version-bump helper to atomically update `package.json`, `package-lock.json`, `src/constants/appInfo.ts`, and `android/app/build.gradle` (`versionName` + monotonic `versionCode`):
    ```bash
-   git tag v1.0.1
+   npm run version:bump -- patch
+   ```
+2. Commit and push with a matching `vX.Y.Z` tag:
+   ```bash
+   git add package.json package-lock.json src/constants/appInfo.ts android/app/build.gradle
+   git commit -m "chore(release): v1.1.1"
+   git tag v1.1.1
    git push origin main --tags
    ```
 3. GitHub Actions automatically builds the signed APK and publishes a GitHub Release with changelog notes, while the GitHub Pages landing site and the in-app **Check for Updates** button surface the new version immediately.
