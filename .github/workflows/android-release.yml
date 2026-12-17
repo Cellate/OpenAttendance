@@ -14,7 +14,7 @@ on:
         default: false
         type: boolean
       release_tag:
-        description: 'Optional tag name (e.g. v1.0.0) when publishing a release'
+        description: 'Optional tag name (e.g. v1.1.1) when publishing a release'
         required: false
         type: string
 
@@ -63,15 +63,26 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+          MISSING=()
+          PRESENT=0
+          [ -n "$ANDROID_KEYSTORE_BASE64" ] && PRESENT=$((PRESENT+1)) || MISSING+=("ANDROID_KEYSTORE_BASE64")
+          [ -n "$KEYSTORE_PASSWORD" ] && PRESENT=$((PRESENT+1)) || MISSING+=("KEYSTORE_PASSWORD")
+          [ -n "$KEY_ALIAS" ] && PRESENT=$((PRESENT+1)) || MISSING+=("KEY_ALIAS")
+          [ -n "$KEY_PASSWORD" ] && PRESENT=$((PRESENT+1)) || MISSING+=("KEY_PASSWORD")
+
+          if [ "${#MISSING[@]}" -eq 0 ]; then
             echo "has_secrets=true" >> "$GITHUB_OUTPUT"
+            echo "All 4 Android signing secrets are configured."
+          elif [ "$PRESENT" -gt 0 ]; then
+            echo "::error::Partial Android signing configuration! Missing secret(s): ${MISSING[*]}. Configure all 4 secrets so builds do not fall back to an incompatible debug key."
+            exit 1
           else
             echo "has_secrets=false" >> "$GITHUB_OUTPUT"
             if [[ "${{ github.ref }}" == refs/tags/v* ]] || [ "${{ github.event.inputs.publish_release }}" = "true" ]; then
               echo "::error::Missing Android signing secrets! You MUST configure ANDROID_KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD in Repository Secrets before publishing a release so all APKs share the exact same key."
               exit 1
             else
-              echo "::warning::Release keystore secrets are not configured yet. Building a preview debug APK artifact. Configure the 4 keystore secrets in Repository Settings to enable signed upgrade-safe Release APKs."
+              echo "::warning::Release keystore secrets are not configured yet. This preview APK uses a one-off runner debug key and CANNOT update over earlier preview APKs. Add the 4 keystore secrets in Repository Settings for upgrade-safe APKs."
             fi
           fi
 
@@ -89,12 +100,19 @@ jobs:
       - name: Sync Capacitor Android Project
         run: npx cap sync android
 
-      - name: Restore Persistent Signing Keystore
+      - name: Restore & Validate Persistent Signing Keystore
         if: steps.signing.outputs.has_secrets == 'true'
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/release.jks
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > android/app/release.jks
+          if ! keytool -list -keystore android/app/release.jks -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" > /dev/null 2>&1; then
+            echo "::error::Failed to open android/app/release.jks with KEY_ALIAS='$KEY_ALIAS'. Verify ANDROID_KEYSTORE_BASE64, KEYSTORE_PASSWORD, and KEY_ALIAS."
+            exit 1
+          fi
+          echo "Keystore decoded and verified for alias '$KEY_ALIAS'."
 
       - name: Build Signed Release APK
         if: steps.signing.outputs.has_secrets == 'true'
@@ -114,10 +132,11 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug
 
-      - name: Prepare APK Artifact
+      - name: Verify APK Signature & Prepare Artifact
         id: meta
         run: |
           PKG_VERSION=$(node -p "require('./package.json').version")
+          VERSION_CODE=$(grep -oE 'versionCode[[:space:]]+[0-9]+' android/app/build.gradle | awk '{print $2}' | head -n 1)
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             TAG="${GITHUB_REF#refs/tags/}"
           elif [ -n "${{ github.event.inputs.release_tag }}" ]; then
@@ -129,14 +148,48 @@ jobs:
           if [ "${{ steps.signing.outputs.has_secrets }}" = "true" ]; then
             APK_SOURCE=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
             APK_NAME="OpenAttendance-${TAG}.apk"
+            SIGN_MODE="Persistent Release Keystore (Upgrade-Safe)"
           else
             APK_SOURCE=$(find android/app/build/outputs/apk/debug -name "*.apk" | head -n 1)
             APK_NAME="OpenAttendance-${TAG}-debug-preview.apk"
+            SIGN_MODE="Ephemeral Runner Debug Key (Cannot Upgrade Across Runs)"
           fi
 
           cp "$APK_SOURCE" "$APK_NAME"
+
+          APKSIGNER="$ANDROID_SDK_ROOT/build-tools/36.0.0/apksigner"
+          CERT_INFO=$("$APKSIGNER" verify --print-certs "$APK_NAME")
+          echo "$CERT_INFO"
+          CERT_SHA256=$(echo "$CERT_INFO" | grep -m1 'SHA-256 digest:' | awk '{print $NF}')
+
+          {
+            echo "## OpenAttendance Android Build Summary"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Package ID | \`com.cellate.openattendance\` |"
+            echo "| Version | \`${TAG}\` (\`versionCode ${VERSION_CODE}\`) |"
+            echo "| Signing Mode | ${SIGN_MODE} |"
+            echo "| Signing Cert SHA-256 | \`${CERT_SHA256}\` |"
+            echo "| Artifact | \`${APK_NAME}\` |"
+            echo ""
+            if [ "${{ steps.signing.outputs.has_secrets }}" != "true" ]; then
+              echo "> [!WARNING]"
+              echo "> **Why this preview APK cannot update over an earlier Actions build:** GitHub Actions creates a fresh random \`~/.android/debug.keystore\` on every run when repository signing secrets are not set, so the SHA-256 certificate above changes every build."
+              echo ">"
+              echo "> **To enable seamless in-place updates forever:**"
+              echo "> 1. Generate one keystore locally: \`keytool -genkey -v -keystore openattendance-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias openattendance\`"
+              echo "> 2. Add \`ANDROID_KEYSTORE_BASE64\`, \`KEYSTORE_PASSWORD\`, \`KEY_ALIAS\`, and \`KEY_PASSWORD\` in **Settings → Secrets and variables → Actions**."
+              echo "> 3. Export a JSON backup in the old app (**Settings → Export JSON Backup**), uninstall the old debug-preview APK once, install your keystore-signed build, and import your backup. All future updates will install in place with zero data loss."
+            else
+              echo "> [!NOTE]"
+              echo "> This APK is signed with your persistent release keystore (\`${CERT_SHA256}\`) and will install seamlessly over any earlier APK signed with the same certificate."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
+          echo "cert_sha256=$CERT_SHA256" >> "$GITHUB_OUTPUT"
 
       - name: Upload APK to Actions Artifacts (One-Click Download)
         uses: actions/upload-artifact@v4

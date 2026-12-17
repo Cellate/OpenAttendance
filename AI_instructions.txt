@@ -187,4 +187,29 @@ Every AI agent that modifies this repository MUST append a new entry to Section 
 - Invariant Reminder: Never revert `theme` default from `'system'`, never remove
   `index.html` pre-paint theme script, never store PINs in plaintext, and always
   bump releases via `npm run version:bump`.
+
+[Entry #5 — v1.1.1 Branded Android Icons/Splash & CI Signing Diagnostics | 2026-12-16]
+- Bumped release to v1.1.1 (`APP_VERSION = '1.1.1'`, `APP_VERSION_CODE = 3`,
+  Android `versionCode 3` / `versionName "1.1.1"`) via `npm run version:bump -- patch`.
+- Replaced default Capacitor launcher icons and splash screens across all
+  `android/app/src/main/res/` buckets:
+  - Added `scripts/generate-android-assets.mjs` to render crisp OpenAttendance
+    `ic_launcher.png`, `ic_launcher_round.png`, `ic_launcher_foreground.png`,
+    light `drawable*/splash.png`, night `drawable-night*/splash.png`, and crisp
+    `public/pwa-*.png` / `apple-touch-icon.png` icons.
+  - Updated `drawable/ic_launcher_background.xml`,
+    `drawable-v24/ic_launcher_foreground.xml`, `drawable-v24/ic_launcher_monochrome.xml`,
+    `mipmap-anydpi-v26/ic_launcher*.xml`, `values/colors.xml`,
+    `values-night/colors.xml`, and `values/styles.xml` (`windowSplashScreenBackground`).
+- Hardened APK signing & CI diagnostics:
+  - Enabled explicit `enableV1Signing true` and `enableV2Signing true` in
+    `android/app/build.gradle`.
+  - Updated `.github/workflows/android-release.yml` to fail fast on partial
+    keystore secrets, strip whitespace before decoding `ANDROID_KEYSTORE_BASE64`,
+    pre-validate keystore + alias via `keytool -list`, verify built APKs via
+    `apksigner verify --print-certs`, and emit SHA-256 certificate + upgrade
+    instructions in `$GITHUB_STEP_SUMMARY`.
+- Invariant Reminder: Never replace OpenAttendance adaptive/mipmap icon assets
+  with Capacitor defaults, never remove `drawable-night*` / `values-night` dark
+  splash resources, and never commit `.jks` keystores or hardcoded passwords.
 ================================================================================

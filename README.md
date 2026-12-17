@@ -26,6 +26,8 @@ Android only lets users install a new APK over an existing app (preserving all b
    - `KEY_PASSWORD`
 4. Enable **GitHub Pages** in **Settings → Pages → Source: GitHub Actions**.
 
+> **Important if you previously installed `-debug-preview.apk` builds from Actions Artifacts:** Without the 4 secrets above, GitHub Actions creates a new random debug key on every run, so Android blocks installing newer preview APKs over older ones. Before switching to keystore-signed APKs, export your data in **Settings → Export JSON Backup**, uninstall the old debug-preview APK once, install the new keystore-signed APK, and import your JSON backup. Every update after that will install in place with zero data loss.
+
 ## Semantic Versioning (`MAJOR.MINOR.PATCH`) & Releasing
 
 OpenAttendance follows strict `MAJOR.MINOR.PATCH` semantic versioning:
