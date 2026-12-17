@@ -108,8 +108,19 @@ D. CORE FEATURE PRESERVATION CHECKLIST
        `.github/workflows/pages.yml`) directing visitors to GitHub Releases.
    11. GitHub Actions Signed APK Release Workflow
        (`.github/workflows/android-release.yml`) with direct `sdkmanager` license
-       acceptance and Android 36 SDK setup (do NOT reintroduce broken
-       `android-actions/setup-android@v3` or deprecated `tools` package).
+       acceptance, Android 36 SDK setup (do NOT reintroduce broken
+       `android-actions/setup-android@v3` or deprecated `tools` package),
+       tolerant secret-safe decoding via `scripts/decode-keystore.mjs` (do NOT
+       revert to strict `base64 --decode`), `keytool` + `apksigner` verification,
+       and explicit `enableV1Signing true` / `enableV2Signing true` in
+       `android/app/build.gradle`.
+   12. Branded Android Launcher Icons & DayNight Splash Assets
+       (`scripts/generate-android-assets.mjs`, `mipmap-anydpi-v26/ic_launcher*.xml`,
+       `mipmap-*/ic_launcher*.png`, `drawable/ic_launcher_background.xml`,
+       `drawable-v24/ic_launcher_{foreground,monochrome}.xml`, `values/colors.xml`,
+       `values-night/colors.xml`, `drawable*/splash.png`, and valid AAPT2
+       qualifier order `drawable-{port,land}-night-*`): NEVER overwrite with
+       default Capacitor icons/splash or reorder `night` before `port`/`land`.
 
 E. CO-EXISTENCE & RESPECT FOR PREVIOUS WORK
    - Before refactoring or deleting any file, read it completely and verify why it
