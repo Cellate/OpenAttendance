@@ -110,4 +110,11 @@ Every AI agent that modifies this repository MUST append a new entry to Section 
   always producing a 1-click downloadable APK in GitHub Actions Artifacts.
 - Preserved strict signing key enforcement for all GitHub Releases (never
   publishes a debug-signed APK to Releases).
+
+[Entry #3 — Android SDK CI License Fix | 2026-12-16]
+- Replaced `android-actions/setup-android@v3` in
+  `.github/workflows/android-release.yml` (which failed on Ubuntu 26.04 runners
+  looking for the removed `tools` SDK package) with direct license acceptance
+  using the preinstalled `cmdline-tools/latest/bin/sdkmanager`, and updated
+  `actions/setup-java` to `v5`.
 ================================================================================
