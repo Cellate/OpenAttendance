@@ -100,4 +100,14 @@ Every AI agent that modifies this repository MUST append a new entry to Section 
   and GitHub Actions workflows for both signed APK releases and Pages deployment.
 - Invariant Reminder: Preserve `com.cellate.openattendance`, release keystore
   secrets, `openattendance_state_v1`, and both CI workflows.
+
+[Entry #2 — CI Lockfile & Always-On APK Artifact Fix | 2026-12-16]
+- Fixed `.github/workflows/pages.yml` and `.github/workflows/android-release.yml`
+  lockfile handling (removed brittle `cache: 'npm'` dependency and added
+  safe `package-lock.json` fallback + generated `package-lock.json`).
+- Updated `.github/workflows/android-release.yml` so the Build APK job runs on
+  every push to `main` (in addition to `v*` tags and `workflow_dispatch`),
+  always producing a 1-click downloadable APK in GitHub Actions Artifacts.
+- Preserved strict signing key enforcement for all GitHub Releases (never
+  publishes a debug-signed APK to Releases).
 ================================================================================
