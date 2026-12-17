@@ -1,0 +1,103 @@
+================================================================================
+AI_instructions.txt — MANDATORY CONTINUITY & SAFETY COVENANT FOR ALL AI AGENTS
+Project: OpenAttendance (https://github.com/Cellate/OpenAttendance)
+Android Package ID: com.cellate.openattendance
+================================================================================
+
+READ THIS ENTIRE FILE BEFORE MODIFYING ANY CODE, CONFIG, OR WORKFLOW.
+
+Why this file exists:
+Multiple AI engineers and human contributors collaborate on OpenAttendance over time.
+Users install this app on their Android phones and store irreplaceable semester,
+branch, student roll, timetable, and attendance history records inside the app.
+A single careless change to the signing key, package ID, versionCode, or local
+storage schema will BREAK in-place Android upgrades and cause users to lose data.
+
+--------------------------------------------------------------------------------
+1. NON-NEGOTIABLE INVARIANTS (NEVER VIOLATE THESE)
+--------------------------------------------------------------------------------
+
+A. SINGLE PERSISTENT SIGNING KEY & PACKAGE ID (CRITICAL)
+   - NEVER change `applicationId` in `android/app/build.gradle` or `appId` in
+     `capacitor.config.ts`. It MUST remain: `com.cellate.openattendance`.
+   - NEVER generate a new release keystore, change keystore alias/secrets, or
+     switch release builds to debug signing in `.github/workflows/android-release.yml`.
+     Android rejects in-place upgrades if the APK signing certificate changes,
+     forcing users to uninstall and wiping their local attendance database.
+   - ALWAYS keep `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`, and
+     `ANDROID_KEYSTORE_BASE64` secret names consistent in CI.
+
+B. MONOTONIC ANDROID VERSIONING
+   - NEVER decrease `versionCode` in `android/app/build.gradle`.
+   - Whenever releasing a new version:
+     1) Increment `versionCode` by +1 in `android/app/build.gradle`.
+     2) Update `versionName` in `android/app/build.gradle` to match `APP_VERSION`
+        in `src/constants/appInfo.ts` and `version` in `package.json`.
+     3) Tag the release `vX.Y.Z` so GitHub Actions publishes the updated APK and
+        the in-app update checker detects the newer release accurately.
+
+C. ZERO-DATA-LOSS STORAGE & SCHEMA MIGRATIONS
+   - NEVER rename, delete, or overwrite `STORAGE_KEY` (`openattendance_state_v1`)
+     without writing a non-destructive migration path in `src/utils/storage.ts`.
+   - Existing users have Branch, Semester, Batch, Subject, Time Slot, Timetable,
+     Template, and Attendance History data stored locally in `localStorage`.
+   - Every new field added to `AppRootState` or `BranchSemesterProfile` MUST have
+     a safe fallback default inside `migrateRootState()` in `src/utils/storage.ts`.
+   - NEVER remove legacy key migration (`attendanceSettings`, `attendanceHistory`)
+     or the JSON Export/Import Backup feature in Settings.
+
+D. CORE FEATURE PRESERVATION CHECKLIST
+   Do NOT delete, stub out, or regress any of the following implemented systems:
+   1. 100% Offline-First Operation (no mandatory cloud login or server dependency).
+   2. Branch & Semester Profile Isolation + Skippable Onboarding + Sample Preset.
+   3. Four Synchronized Marking Modes:
+      - Manual Keyboard Entry (default tab)
+      - Serial Swipe Cards
+      - Grid Chips (3-state P -> A -> Unmarked cycling)
+      - Result & History (customizable WhatsApp template, inline new subject,
+        inline custom time, Presentees/Absentees toggle, editable history)
+   4. Timetable-First + Nearest-Slot Auto-Selection (`src/utils/timeSlots.ts`).
+   5. Celebration Confetti (`src/utils/confetti.ts`) on saving or copying a
+      completed attendance report.
+   6. On-Demand GitHub Releases Update Checker (`src/utils/versionCheck.ts`)
+      pointing to `https://api.github.com/repos/Cellate/OpenAttendance/releases/latest`
+      that runs ONLY when the user taps "Check for Updates", compares versions,
+      and displays the release changelog + APK download link.
+   7. Standalone GitHub Pages Promotional Landing Site (`landing.html`,
+      `src/landing/LandingPage.tsx`, `vite.pages.config.ts`,
+      `.github/workflows/pages.yml`) directing visitors to GitHub Releases.
+   8. GitHub Actions Signed APK Release Workflow (`.github/workflows/android-release.yml`).
+
+E. CO-EXISTENCE & RESPECT FOR PREVIOUS WORK
+   - Before refactoring or deleting any file, read it completely and verify why it
+     exists.
+   - Add features incrementally without breaking existing workflows, keyboard
+     shortcuts, touch targets, or dark/light themes.
+
+--------------------------------------------------------------------------------
+2. MANDATORY AGENT HANDOFF PROTOCOL
+--------------------------------------------------------------------------------
+Every AI agent that modifies this repository MUST append a new entry to Section 3
+("AGENT HANDOFF LOG") below before concluding its task, documenting:
+  - Date & Agent summary
+  - Files added or updated
+  - Any schemaVersion / APP_VERSION / versionCode updates
+  - New invariants future agents must protect
+
+--------------------------------------------------------------------------------
+3. AGENT HANDOFF LOG
+--------------------------------------------------------------------------------
+[Entry #1 — Initial Foundation Build | 2026-12-16]
+- Established OpenAttendance (`com.cellate.openattendance`, v1.0.0 / versionCode 1).
+- Built offline-first React + Vite + Tailwind v4 app wrapped with Capacitor Android
+  and VitePWA caching.
+- Implemented versioned storage (`openattendance_state_v1`) with legacy HTML
+  prototype migration, branch/semester isolation, JSON backup export/import,
+  timetable-first auto-slot detection, 4 marking modes, reorderable WhatsApp
+  report template, celebration confetti on save/copy, and on-demand GitHub
+  Releases update checker (`Cellate/OpenAttendance`).
+- Added standalone GitHub Pages promotional site (`landing.html` -> `dist-pages/`)
+  and GitHub Actions workflows for both signed APK releases and Pages deployment.
+- Invariant Reminder: Preserve `com.cellate.openattendance`, release keystore
+  secrets, `openattendance_state_v1`, and both CI workflows.
+================================================================================

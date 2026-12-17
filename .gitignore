@@ -1,0 +1,12 @@
+node_modules/
+build/
+dist/
+dist-pages/
+coverage/
+.DS_Store
+*.log
+*.jks
+*.keystore
+*.apk
+.env*
+!.env.example

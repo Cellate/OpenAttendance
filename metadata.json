@@ -1,0 +1,6 @@
+{
+  "name": "OpenAttendance",
+  "description": "Offline-first Android attendance studio with branch and semester isolation, timetable auto-detection, WhatsApp-ready reporting, and seamless in-place updates.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

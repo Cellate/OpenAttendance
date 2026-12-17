@@ -1,0 +1,13 @@
+{
+	"appId": "com.cellate.openattendance",
+	"appName": "OpenAttendance",
+	"webDir": "dist",
+	"server": {
+		"androidScheme": "https"
+	},
+	"android": {
+		"path": "android",
+		"allowMixedContent": false,
+		"backgroundColor": "#4F46E5"
+	}
+}
